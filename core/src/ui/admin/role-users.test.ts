@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   filterRoleUsers,
   groupRoleHolders,
+  pageOfRows,
   roleUserCompanies,
   sortRoleUsersByLastSeen,
   tracksLastSeen,
@@ -69,5 +70,27 @@ describe('filterRoleUsers', () => {
 
   it('lists companies for the Company filter, sorted', () => {
     expect(roleUserCompanies(rows).map((c) => c.orgName)).toEqual(['Atelier', 'Bakery', 'Kopi']);
+  });
+});
+
+describe('pageOfRows (YMS-2105)', () => {
+  const rows = Array.from({ length: 23 }, (_, i) => i);
+
+  it('cuts the rows into pages of the chosen size', () => {
+    expect(pageOfRows(rows, 0, 10)).toEqual({ rows: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], pageIndex: 0, pageCount: 3 });
+    expect(pageOfRows(rows, 2, 10).rows).toEqual([20, 21, 22]);
+  });
+
+  it('keeps every row reachable', () => {
+    const seen = [0, 1, 2].flatMap((i) => pageOfRows(rows, i, 10).rows);
+    expect(seen).toEqual(rows);
+  });
+
+  it('lands on the last page when the index runs past the end', () => {
+    expect(pageOfRows(rows, 9, 10)).toMatchObject({ pageIndex: 2, rows: [20, 21, 22] });
+  });
+
+  it('shows page 1 of 1 for an empty list', () => {
+    expect(pageOfRows([], 0, 10)).toEqual({ rows: [], pageIndex: 0, pageCount: 1 });
   });
 });
