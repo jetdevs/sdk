@@ -30,7 +30,8 @@
  */
 
 import * as React from 'react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react';
 
 import {
   filterRoleUsers,
@@ -41,6 +42,8 @@ import {
   type RoleHolderInput,
   type RoleUserRow,
   type RoleUserStatusFilter,
+  pageOfRows,
+  ROLE_USERS_PAGE_SIZES,
 } from './role-users';
 
 // =============================================================================
@@ -209,6 +212,8 @@ export function createRoleUsersPage(config: RoleUsersPageFactoryConfig) {
     const [confirmRows, setConfirmRows] = useState<RoleUserRow[] | null>(null);
     const [removing, setRemoving] = useState(false);
     const [inviteOpen, setInviteOpen] = useState(false);
+    const [pageIndex, setPageIndex] = useState(0);
+    const [pageSize, setPageSize] = useState<number>(ROLE_USERS_PAGE_SIZES[0]);
 
     const now = useMemo(() => new Date(), [query.data]);
     const allRows = useMemo(() => groupRoleHolders(query.data ?? []), [query.data]);
@@ -227,11 +232,19 @@ export function createRoleUsersPage(config: RoleUsersPageFactoryConfig) {
       return sortDir && hasLastSeen ? sortRoleUsersByLastSeen(filtered, sortDir) : filtered;
     }, [allRows, search, status, orgId, sortDir, now, role.isSystemRole, hasLastSeen]);
 
+    // A new search, filter or sort starts again on page 1.
+    useEffect(() => {
+      setPageIndex(0);
+    }, [search, status, orgId, sortDir, pageSize]);
+    const page = pageOfRows(rows, pageIndex, pageSize);
+
     const selectable = rows.filter((r) => r.userId !== currentUserId);
     // Only rows the current filter shows can be removed: hidden rows stay.
     const selectedRows = selectable.filter((r) => selected.has(r.userId));
-    const allTicked = selectable.length > 0 && selectable.every((r) => selected.has(r.userId));
-    const someTicked = selectable.some((r) => selected.has(r.userId));
+    // Select all ticks the rows on this page, like the other data tables.
+    const pageSelectable = page.rows.filter((r) => r.userId !== currentUserId);
+    const allTicked = pageSelectable.length > 0 && pageSelectable.every((r) => selected.has(r.userId));
+    const someTicked = pageSelectable.some((r) => selected.has(r.userId));
 
     const toggle = (userId: number, on: boolean) => {
       setSelected((prev) => {
@@ -361,7 +374,14 @@ export function createRoleUsersPage(config: RoleUsersPageFactoryConfig) {
                   <Checkbox
                     checked={allTicked ? true : someTicked ? 'indeterminate' : false}
                     onCheckedChange={(v) => {
-                      setSelected(v === true ? new Set(selectable.map((r) => r.userId)) : new Set());
+                      setSelected((prev) => {
+                        const next = new Set(prev);
+                        for (const r of pageSelectable) {
+                          if (v === true) next.add(r.userId);
+                          else next.delete(r.userId);
+                        }
+                        return next;
+                      });
                     }}
                     aria-label="Select all"
                   />
@@ -404,7 +424,7 @@ export function createRoleUsersPage(config: RoleUsersPageFactoryConfig) {
                   </td>
                 </tr>
               )}
-              {rows.map((r) => {
+              {page.rows.map((r) => {
                 const isSelf = r.userId === currentUserId;
                 return (
                   <tr key={r.userId} className="border-t border-border/50">
@@ -470,6 +490,61 @@ export function createRoleUsersPage(config: RoleUsersPageFactoryConfig) {
             </tbody>
           </table>
         </div>
+
+        {rows.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 px-2">
+            <div className="flex-1 text-sm text-muted-foreground">
+              {selectedRows.length} of {rows.length} row(s) selected.
+            </div>
+            <div className="flex items-center gap-6">
+              <label className="flex items-center gap-2 text-sm font-medium">
+                Rows per page
+                <select
+                  className="h-8 rounded-md bg-muted px-2 text-sm"
+                  value={String(pageSize)}
+                  onChange={(e) => setPageSize(Number(e.target.value))}
+                >
+                  {ROLE_USERS_PAGE_SIZES.map((n) => (
+                    <option key={n} value={n}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="text-sm font-medium">
+                Page {page.pageIndex + 1} of {page.pageCount}
+              </div>
+              <div className="flex items-center gap-2">
+                <Button variant="outline" className="hidden h-8 w-8 p-0 lg:flex" onClick={() => setPageIndex(0)} disabled={page.pageIndex === 0}>
+                  <span className="sr-only">Go to first page</span>
+                  <ChevronsLeft className="h-4 w-4" />
+                </Button>
+                <Button variant="outline" className="h-8 w-8 p-0" onClick={() => setPageIndex(page.pageIndex - 1)} disabled={page.pageIndex === 0}>
+                  <span className="sr-only">Go to previous page</span>
+                  <ChevronLeft className="h-4 w-4" />
+                </Button>
+                <Button
+                  variant="outline"
+                  className="h-8 w-8 p-0"
+                  onClick={() => setPageIndex(page.pageIndex + 1)}
+                  disabled={page.pageIndex >= page.pageCount - 1}
+                >
+                  <span className="sr-only">Go to next page</span>
+                  <ChevronRight className="h-4 w-4" />
+                </Button>
+                <Button
+                  variant="outline"
+                  className="hidden h-8 w-8 p-0 lg:flex"
+                  onClick={() => setPageIndex(page.pageCount - 1)}
+                  disabled={page.pageIndex >= page.pageCount - 1}
+                >
+                  <span className="sr-only">Go to last page</span>
+                  <ChevronsRight className="h-4 w-4" />
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
 
         <AlertDialog open={confirmRows !== null} onOpenChange={(o) => !o && !removing && setConfirmRows(null)}>
           <AlertDialogContent>

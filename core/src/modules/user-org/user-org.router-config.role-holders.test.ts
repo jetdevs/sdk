@@ -3,8 +3,9 @@
  *
  * - getUsersByRole shows platform staff every holding, including the
  *   platform-wide (org NULL) Super User grants; everyone else sees their org.
- * - A platform-wide grant can be added and removed by platform staff only,
- *   and only for a system role.
+ * - A platform-wide grant can be added and removed by platform staff only;
+ *   only a system role can be added platform-wide, but any platform-wide
+ *   holding can be removed (YMS-2105).
  * - An org-level caller cannot take away a system role, and removing a role
  *   in one org never deletes the platform-wide grant.
  */
@@ -95,14 +96,24 @@ describe('platform-wide (org NULL) grants', () => {
       expect(calls).toEqual([]);
     });
 
-    it(`${name} refuses a role that is not a system role`, async () => {
-      const { cfg, calls, Repo } = build();
-      await expect(
-        cfg[name].handler(ctx(Repo, { userId: 50, roleId: 3, orgId: null }, { isSystemUser: true }, ORG_ROLE)),
-      ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
-      expect(calls).toEqual([]);
-    });
   }
+
+  it('assignRole refuses a role that is not a system role', async () => {
+    const { cfg, calls, Repo } = build();
+    await expect(
+      cfg.assignRole.handler(ctx(Repo, { userId: 50, roleId: 3, orgId: null }, { isSystemUser: true }, ORG_ROLE)),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST', message: 'Only a system role can be held platform-wide' });
+    expect(calls).toEqual([]);
+  });
+
+  it('removeRole lets platform staff remove a non-system role held platform-wide (YMS-2105)', async () => {
+    const { cfg, calls, Repo } = build();
+    await expect(
+      cfg.removeRole.handler(ctx(Repo, { userId: 50, roleId: 3, orgId: null }, { isSystemUser: true }, ORG_ROLE)),
+    ).resolves.toMatchObject({ success: true });
+    // Not a system role: no holder count, straight to the exact-org delete.
+    expect(calls).toEqual(['delete:null']);
+  });
 
   it('assignRole lets platform staff grant Super User platform-wide', async () => {
     const { cfg, calls, Repo } = build();
