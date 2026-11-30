@@ -137,21 +137,28 @@ export interface UserOrgRouterFactoryDeps {
  */
 /**
  * A platform-wide assignment (orgId null) applies in every org, so only
- * platform staff may add or remove one, and only for a system role (Super
- * User). Returns the error to throw, or null when the call may go on. A
- * numeric orgId is not this function's concern.
+ * platform staff may add or remove one. Only a system role (Super User) may
+ * be ADDED platform-wide. Removal is not limited to system roles: a
+ * non-system role held platform-wide (an old Admin grant) must stay
+ * removable by platform staff, or it can never be cleaned up (YMS-2105).
+ * Returns the error to throw, or null when the call may go on. A numeric
+ * orgId is not this function's concern.
  */
 export async function refusePlatformWideAssignment(
   db: any,
   actor: { isSystemUser?: boolean } | null | undefined,
   orgId: number | null,
   roleId: number,
+  action: 'assign' | 'remove' = 'assign',
 ): Promise<{ code: 'FORBIDDEN' | 'BAD_REQUEST' | 'NOT_FOUND'; message: string } | null> {
   if (orgId !== null) {
     return null;
   }
   if (!isPlatformStaff(actor)) {
     return { code: 'FORBIDDEN', message: 'Only platform staff can change a platform-wide role' };
+  }
+  if (action === 'remove') {
+    return null;
   }
   const role = await loadRoleAssignability(db, roleId);
   if (!role) {
@@ -360,7 +367,7 @@ export function createUserOrgRouterConfig(deps: UserOrgRouterFactoryDeps) {
       handler: async (context: HandlerContext<{ userId: number; orgId: number | null; roleId: number }>) => {
         const { input, actor, repo } = context;
 
-        const platformRefusal = await refusePlatformWideAssignment(context.db, actor, input.orgId, input.roleId);
+        const platformRefusal = await refusePlatformWideAssignment(context.db, actor, input.orgId, input.roleId, 'remove');
         if (platformRefusal) {
           throw new TRPCError(platformRefusal);
         }
