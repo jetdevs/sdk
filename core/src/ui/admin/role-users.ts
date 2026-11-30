@@ -155,3 +155,26 @@ export function roleUserCompanies(rows: RoleUserRow[]): Array<{ orgId: number; o
     .map(([orgId, orgName]) => ({ orgId, orgName }))
     .sort((a, b) => a.orgName.localeCompare(b.orgName));
 }
+
+/** Rows-per-page choices: the same list as the app data tables' pager. */
+export const ROLE_USERS_PAGE_SIZES = [10, 20, 30, 40, 50] as const;
+
+export interface RoleUsersPage<T> {
+  rows: T[];
+  /** Zero-based page shown, clamped into range. */
+  pageIndex: number;
+  /** At least 1, so an empty list still reads "Page 1 of 1". */
+  pageCount: number;
+}
+
+/**
+ * One page of the already filtered and sorted rows. Display paging only:
+ * every row stays reachable through the pages. A page index past the end
+ * (rows removed, filter narrowed) lands on the last page.
+ */
+export function pageOfRows<T>(rows: T[], pageIndex: number, pageSize: number): RoleUsersPage<T> {
+  const size = Math.max(1, Math.floor(pageSize));
+  const pageCount = Math.max(1, Math.ceil(rows.length / size));
+  const index = Math.min(Math.max(0, Math.floor(pageIndex)), pageCount - 1);
+  return { rows: rows.slice(index * size, index * size + size), pageIndex: index, pageCount };
+}
