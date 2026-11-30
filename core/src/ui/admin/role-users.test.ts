@@ -94,3 +94,21 @@ describe('pageOfRows (YMS-2105)', () => {
     expect(pageOfRows([], 0, 10)).toEqual({ rows: [], pageIndex: 0, pageCount: 1 });
   });
 });
+
+describe('holders with no email (YMS-2106)', () => {
+  const phoneOnly = [
+    h({ assignmentId: 50, id: 60, name: 'Dewi', email: null, orgId: null }),
+    h({ assignmentId: 51, id: 61, name: null, email: null, orgId: null }),
+    h({ assignmentId: 52, id: 62, name: 'Eko', email: 'eko@shop.io', orgId: null }),
+  ];
+
+  it('search does not throw and still finds by name', () => {
+    const rows = groupRoleHolders(phoneOnly);
+    expect(filterRoleUsers(rows, { search: 'dew', now: NOW }).map((r) => r.userId)).toEqual([60]);
+  });
+
+  it('search by email skips holders with no email', () => {
+    const rows = groupRoleHolders(phoneOnly);
+    expect(filterRoleUsers(rows, { search: 'shop.io', now: NOW }).map((r) => r.userId)).toEqual([62]);
+  });
+});
