@@ -238,12 +238,13 @@ export function createRoleUsersPage(config: RoleUsersPageFactoryConfig) {
     }, [search, status, orgId, sortDir, pageSize]);
     const page = pageOfRows(rows, pageIndex, pageSize);
 
-    // Select all ticks every row the filter shows, on every page.
     const selectable = rows.filter((r) => r.userId !== currentUserId);
     // Only rows the current filter shows can be removed: hidden rows stay.
     const selectedRows = selectable.filter((r) => selected.has(r.userId));
-    const allTicked = selectable.length > 0 && selectable.every((r) => selected.has(r.userId));
-    const someTicked = selectable.some((r) => selected.has(r.userId));
+    // Select all ticks the rows on this page, like the other data tables.
+    const pageSelectable = page.rows.filter((r) => r.userId !== currentUserId);
+    const allTicked = pageSelectable.length > 0 && pageSelectable.every((r) => selected.has(r.userId));
+    const someTicked = pageSelectable.some((r) => selected.has(r.userId));
 
     const toggle = (userId: number, on: boolean) => {
       setSelected((prev) => {
@@ -373,7 +374,14 @@ export function createRoleUsersPage(config: RoleUsersPageFactoryConfig) {
                   <Checkbox
                     checked={allTicked ? true : someTicked ? 'indeterminate' : false}
                     onCheckedChange={(v) => {
-                      setSelected(v === true ? new Set(selectable.map((r) => r.userId)) : new Set());
+                      setSelected((prev) => {
+                        const next = new Set(prev);
+                        for (const r of pageSelectable) {
+                          if (v === true) next.add(r.userId);
+                          else next.delete(r.userId);
+                        }
+                        return next;
+                      });
                     }}
                     aria-label="Select all"
                   />
