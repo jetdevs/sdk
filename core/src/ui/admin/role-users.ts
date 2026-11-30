@@ -13,7 +13,8 @@
 export interface RoleHolderInput {
   assignmentId: number;
   id: number;
-  email: string;
+  /** Null for a holder who signed up by phone. */
+  email: string | null;
   name: string | null;
   isActive: boolean;
   orgId: number | null;
@@ -36,7 +37,7 @@ export interface RoleUserHolding {
 export interface RoleUserRow {
   userId: number;
   name: string | null;
-  email: string;
+  email: string | null;
   isActive: boolean;
   holdings: RoleUserHolding[];
   /** The earliest holding's assigned date. */
@@ -107,7 +108,7 @@ export function filterRoleUsers(rows: RoleUserRow[], filter: RoleUserFilter = {}
   const status = filter.status ?? 'all';
   const now = filter.now ?? new Date();
   return rows.filter((r) => {
-    if (q && !(r.name ?? '').toLowerCase().includes(q) && !r.email.toLowerCase().includes(q)) {
+    if (q && !(r.name ?? '').toLowerCase().includes(q) && !(r.email ?? '').toLowerCase().includes(q)) {
       return false;
     }
     if (status === 'active' && !r.isActive) return false;

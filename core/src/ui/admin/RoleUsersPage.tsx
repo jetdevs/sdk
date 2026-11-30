@@ -158,7 +158,7 @@ function formatLastSeen(d: Date | null, now: Date): string {
 }
 
 function displayName(r: RoleUserRow): string {
-  return r.name || r.email;
+  return r.name || r.email || `User ${r.userId}`;
 }
 
 function errorMessage(err: unknown): string {
@@ -444,8 +444,8 @@ export function createRoleUsersPage(config: RoleUsersPageFactoryConfig) {
                         onClick={() => onUserClick?.(r.userId)}
                         disabled={!onUserClick}
                       >
-                        <div className="font-medium">{r.name || r.email}</div>
-                        {r.name && <div className="text-xs text-muted-foreground">{r.email}</div>}
+                        <div className="font-medium">{displayName(r)}</div>
+                        {r.name && r.email && <div className="text-xs text-muted-foreground">{r.email}</div>}
                       </button>
                     </td>
                     {!role.isSystemRole && (
