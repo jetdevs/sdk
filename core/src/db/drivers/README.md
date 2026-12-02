@@ -80,9 +80,6 @@ DATABASE_DRIVER=neon-http
 
 # Pool size (optional)
 DATABASE_POOL_MAX=20
-
-# Debug logging (optional)
-DATABASE_DEBUG=true
 ```
 
 ## Driver Selection Guide
