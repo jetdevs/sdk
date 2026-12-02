@@ -317,6 +317,7 @@ function getSDKAuthSchema(): AuthRepositorySchema {
  *   hashPassword: (password) => bcrypt.hash(password, 12),
  *   getPrivilegedDb: () => privilegedDb,
  *   schema: { users, userRoles },
+ *   isRegistrationEnabled: () => false,
  * });
  * ```
  */

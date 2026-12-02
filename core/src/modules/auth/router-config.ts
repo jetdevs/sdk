@@ -67,10 +67,10 @@ export interface AuthRouterDeps {
   schema: AuthSchema;
 
   /**
-   * Check if public registration is enabled (optional)
-   * Defaults to checking NEXT_PUBLIC_ENABLE_PUBLIC_REGISTRATION env var
+   * Whether public registration is open for this app (required).
+   * Each app owns this decision; the SDK reads no environment variable for it.
    */
-  isRegistrationEnabled?: () => boolean;
+  isRegistrationEnabled: () => boolean;
 
   /**
    * Optional resolver consulted before `register` allocates a user with a
@@ -187,14 +187,14 @@ export class AuthRouterError extends Error {
  *   Repository: AuthRepository,
  *   hashPassword: (password) => bcrypt.hash(password, 12),
  *   getPrivilegedDb: () => privilegedDb,
+ *   isRegistrationEnabled: () => false,
  * });
  *
  * export const authRouter = createRouterWithActor(authRouterConfig);
  * ```
  */
 export function createAuthRouterConfig(deps: AuthRouterDeps) {
-  const isRegistrationEnabled = deps.isRegistrationEnabled ||
-    (() => process.env.NEXT_PUBLIC_ENABLE_PUBLIC_REGISTRATION === 'true');
+  const isRegistrationEnabled = deps.isRegistrationEnabled;
   const resolveOwner = selectCredentialOwnerResolver(deps);
 
   return {
