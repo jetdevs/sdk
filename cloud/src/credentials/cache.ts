@@ -40,9 +40,6 @@ export class CredentialCache {
   async getCredentials(): Promise<TemporaryCredentials> {
     // Return cached credentials if still valid
     if (this.isValid()) {
-      log.debug('Using cached credentials', {
-        expiresAt: this.credentials!.expiration.toISOString(),
-      });
       return this.credentials!;
     }
 
@@ -66,8 +63,6 @@ export class CredentialCache {
    */
   private async fetchCredentials(): Promise<TemporaryCredentials> {
     const url = `${this.apiUrl}/api/credentials/aws`;
-
-    log.debug('Requesting credentials', { url });
 
     const response = await fetch(url, {
       method: 'POST',
@@ -115,6 +110,5 @@ export class CredentialCache {
    */
   clear(): void {
     this.credentials = null;
-    log.debug('Credential cache cleared');
   }
 }

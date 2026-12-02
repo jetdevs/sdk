@@ -7,12 +7,9 @@
  * The client no longer requires OAuth credentials.
  */
 
-import { createLogger } from '../lib/logger';
 import { WhatsAppClient } from './client';
 import { resetWhatsAppTokenCache } from './token-cache';
 import type { WabaConfig } from './types';
-
-const log = createLogger('WhatsAppFactory');
 
 // globalThis cache for Next.js HMR compatibility
 const globalForCache = globalThis as unknown as {
@@ -37,7 +34,6 @@ export function getWhatsAppClient(): WhatsAppClient {
   if (!whatsappClient) {
     whatsappClient = createWhatsAppClient();
     globalForCache.__yobo_whatsapp_client = whatsappClient;
-    log.debug('WhatsApp client created');
   }
   return whatsappClient;
 }
@@ -49,7 +45,6 @@ export function resetWhatsAppClient(): void {
   whatsappClient = null;
   globalForCache.__yobo_whatsapp_client = undefined;
   resetWhatsAppTokenCache();
-  log.debug('WhatsApp client and token cache reset');
 }
 
 /**

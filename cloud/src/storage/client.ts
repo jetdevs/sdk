@@ -87,8 +87,6 @@ export class StorageClient {
     const key = this.generateKey(filename, options.folder);
     const contentType = options.contentType || this.detectContentType(filename);
 
-    log.debug('uploadBuffer called', { filename, folder: options.folder, size: buffer.length });
-
     return this.adapter.upload({
       buffer,
       key,
@@ -108,8 +106,6 @@ export class StorageClient {
   ): Promise<UploadResult> {
     validateBase64(base64Data);
     validateString(filename, 'filename');
-
-    log.debug('uploadBase64 called', { filename, folder: options.folder, dataLength: base64Data.length });
 
     // Remove data URL prefix if present
     const base64 = base64Data.replace(/^data:[^;]+;base64,/, '');
@@ -135,8 +131,6 @@ export class StorageClient {
   ): Promise<UploadResult> {
     validateUrl(url);
 
-    log.debug('uploadFromUrl called', { url, filename, folder: options.folder });
-
     try {
       const response = await fetch(url);
       if (!response.ok) {
@@ -157,8 +151,6 @@ export class StorageClient {
 
       // Generate filename from URL if not provided
       const finalFilename = filename || url.split('/').pop()?.split('?')[0] || 'file';
-
-      log.debug('URL fetched successfully', { url, size: buffer.length, contentType });
 
       return this.uploadBuffer(buffer, finalFilename, { ...options, contentType });
     } catch (error) {

@@ -75,7 +75,6 @@ beforeEach(() => {
   resetWhatsAppTokenCache();
   process.env.YOBO_SDK_CREDENTIALS_API_URL = 'https://credentials.test';
   process.env.YOBO_SDK_API_KEY = 'sdk-key';
-  process.env.YOBO_DEBUG = 'false';
 });
 
 describe('WhatsAppClient.createTemplate', () => {
@@ -249,7 +248,6 @@ describe('WhatsAppClient.sendTemplateMessage', () => {
   });
 
   it('does not log phone numbers, body parameters, or runtime button parameter values', async () => {
-    process.env.YOBO_DEBUG = 'true';
     const debugSpy = vi.spyOn(console, 'debug').mockImplementation(() => undefined);
     const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => undefined);
     const calls = installFetchMock();
@@ -268,8 +266,6 @@ describe('WhatsAppClient.sendTemplateMessage', () => {
     expect(logs).not.toContain('+14155550123');
     expect(logs).not.toContain('Ada Bakery');
     expect(logs).not.toContain('resume-token-abc');
-    expect(logs).toContain('bodyParameterCount');
-    expect(logs).toContain('buttonParameterCount');
 
     debugSpy.mockRestore();
     infoSpy.mockRestore();

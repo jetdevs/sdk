@@ -38,13 +38,10 @@ export async function getWhatsAppToken(): Promise<TokenData> {
 
   // Check local cache
   if (cachedToken && now < cachedToken.expiresAt * 1000 - REFRESH_BUFFER_MS) {
-    log.debug('Using locally cached WhatsApp token');
     return cachedToken;
   }
 
   // Fetch token from credentials-service
-  log.debug('Fetching WhatsApp token from credentials-service');
-
   const config = getSdkConfig();
   const response = await fetch(`${config.credentialsApiUrl}/api/credentials/whatsapp/token`, {
     method: 'POST',
@@ -88,7 +85,6 @@ export async function getWhatsAppToken(): Promise<TokenData> {
  */
 export function resetWhatsAppTokenCache(): void {
   cachedToken = null;
-  log.debug('WhatsApp token cache reset');
 }
 
 /**

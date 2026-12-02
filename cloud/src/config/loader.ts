@@ -114,5 +114,4 @@ export function resetCredentials(): void {
   cachedCredentials = null;
   globalForCache.__yobo_credential_cache = undefined;
   globalForCache.__yobo_cached_credentials = undefined;
-  log.debug('Credentials reset');
 }

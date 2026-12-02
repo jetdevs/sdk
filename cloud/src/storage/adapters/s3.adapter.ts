@@ -45,12 +45,6 @@ export class S3Adapter implements StorageAdapter {
     this.region = credentials.region;
     this.publicUrl = credentials.publicUrl;
 
-    log.debug('Initializing S3 client', {
-      bucket: this.bucket,
-      region: this.region,
-      hasEndpoint: !!credentials.endpoint,
-    });
-
     this.client = new S3Client({
       region: credentials.region,
       credentials: {
@@ -87,12 +81,6 @@ export class S3Adapter implements StorageAdapter {
     // Validate inputs
     validateBuffer(buffer);
     validateKey(key);
-
-    log.debug('Starting upload', {
-      key,
-      size: buffer.length,
-      contentType: contentType || 'application/octet-stream',
-    });
 
     try {
       const upload = new Upload({
@@ -135,8 +123,6 @@ export class S3Adapter implements StorageAdapter {
    */
   async download(key: string): Promise<DownloadResult> {
     validateKey(key);
-
-    log.debug('Starting download', { key });
 
     try {
       const command = new GetObjectCommand({
@@ -187,14 +173,11 @@ export class S3Adapter implements StorageAdapter {
     const keyArray = Array.isArray(keys) ? keys : [keys];
 
     if (keyArray.length === 0) {
-      log.debug('Delete called with empty keys array');
       return { success: true, deleted: [] };
     }
 
     // Validate all keys
     keyArray.forEach((key) => validateKey(key));
-
-    log.debug('Starting delete', { keyCount: keyArray.length, keys: keyArray });
 
     try {
       if (keyArray.length === 1) {
@@ -258,8 +241,6 @@ export class S3Adapter implements StorageAdapter {
     validateKey(key);
     validateExpiresIn(expiresIn);
 
-    log.debug('Generating signed URL', { key, method, expiresIn });
-
     try {
       const command =
         method === 'PUT'
@@ -275,8 +256,6 @@ export class S3Adapter implements StorageAdapter {
 
       const url = await getSignedUrl(this.client, command, { expiresIn });
 
-      log.debug('Signed URL generated', { key, method, expiresIn });
-
       return url;
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Failed to generate signed URL';
@@ -291,8 +270,6 @@ export class S3Adapter implements StorageAdapter {
   async exists(key: string): Promise<boolean> {
     validateKey(key);
 
-    log.debug('Checking if file exists', { key });
-
     try {
       await this.client.send(
         new HeadObjectCommand({
@@ -300,10 +277,8 @@ export class S3Adapter implements StorageAdapter {
           Key: key,
         })
       );
-      log.debug('File exists', { key });
       return true;
     } catch (error) {
-      log.debug('File does not exist', { key });
       return false;
     }
   }
@@ -316,8 +291,6 @@ export class S3Adapter implements StorageAdapter {
     options: { maxKeys?: number; continuationToken?: string } = {}
   ): Promise<ListResult> {
     const { maxKeys = 1000, continuationToken } = options;
-
-    log.debug('Listing files', { prefix, maxKeys, hasContinuationToken: !!continuationToken });
 
     try {
       const command = new ListObjectsV2Command({
@@ -339,12 +312,6 @@ export class S3Adapter implements StorageAdapter {
         isTruncated: response.IsTruncated || false,
         continuationToken: response.NextContinuationToken,
       };
-
-      log.debug('List successful', {
-        prefix,
-        objectCount: result.objects.length,
-        isTruncated: result.isTruncated,
-      });
 
       return result;
     } catch (error) {

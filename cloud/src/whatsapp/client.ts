@@ -120,7 +120,6 @@ export class WhatsAppClient {
    * Note: No credentials needed - tokens are fetched from credentials-service
    */
   constructor() {
-    log.debug('WhatsAppClient initialized (credentials managed by credentials-service)');
   }
 
   /**
@@ -130,8 +129,6 @@ export class WhatsAppClient {
     // Get token and apiUrl from credentials-service
     const tokenData = await getWhatsAppToken();
     const { accessToken, apiUrl } = tokenData;
-
-    log.debug(`WhatsApp API request: ${method} ${path}`);
 
     const response = await fetch(`${apiUrl}${path}`, {
       method,
@@ -224,8 +221,6 @@ export class WhatsAppClient {
    * @param options - Optional WABA configuration
    */
   async uploadMediaForTemplate(imageUrl: string, options?: WabaConfig): Promise<string> {
-    log.debug('Uploading media for template', { imageUrl, wabaId: options?.wabaId });
-
     const tokenData = await getWhatsAppToken();
     const { accessToken, apiUrl } = tokenData;
     const uploadUrl = `${apiUrl}/api/v1/whatsapp/media/upload/handle`;
@@ -268,8 +263,6 @@ export class WhatsAppClient {
    * @param options - Optional WABA configuration
    */
   async uploadMediaForSending(imageUrl: string, options?: WabaConfig): Promise<string> {
-    log.debug('Uploading media for sending', { imageUrl, wabaId: options?.wabaId });
-
     const tokenData = await getWhatsAppToken();
     const { accessToken, apiUrl } = tokenData;
 
@@ -329,7 +322,6 @@ export class WhatsAppClient {
       category: data.category,
       wabaId,
     });
-    log.debug('Template request data', { components: JSON.stringify(data.components) });
 
     // Build request body with WABA config
     const requestBody = withWabaConfig(templateData, { wabaId, senderLabel });
@@ -343,8 +335,6 @@ export class WhatsAppClient {
       quality_score?: { score?: string; reasons?: string[] };
     };
 
-    // Log full response for debugging
-    log.debug('Template creation response', { response: JSON.stringify(response) });
 
     // Log warning if template was rejected
     if (response.Status === 'REJECTED') {
@@ -375,8 +365,6 @@ export class WhatsAppClient {
     templateId: string,
     options?: WabaConfig
   ): Promise<TemplateStatusResponse> {
-    log.debug('Syncing template status', { templateId, wabaId: options?.wabaId });
-
     // Build query params if WABA config provided
     let path = `/api/v1/whatsapp/templates/${templateId}/sync`;
     if (options?.wabaId) {
@@ -466,20 +454,6 @@ export class WhatsAppClient {
     const isDocument = effectiveMediaType === 'document';
     const isVideo = effectiveMediaType === 'video';
 
-    log.debug('Sending template message', {
-      templateId,
-      hasPhoneNumber: !!phoneNumber,
-      hasMedia: !!media,
-      mediaMode: media ? (isUrl ? 'link' : 'id') : 'none',
-      mediaType: effectiveMediaType,
-      bodyParameterCount: bodyParameters?.length || 0,
-      legacyButtonCount: buttons?.length || 0,
-      buttonParameterCount: buttonParameters?.length || 0,
-      documentFilename: isDocument ? documentFilename : undefined,
-      hasWabaId: !!wabaId,
-      senderLabel,
-    });
-
     // Build body parameters
     const bodyParams =
       bodyParameters?.map((value) => ({
@@ -540,17 +514,6 @@ export class WhatsAppClient {
     // Add WABA config
     const requestBody = withWabaConfig(baseRequestBody, { wabaId, senderLabel });
 
-    log.debug('Template message request prepared', {
-      templateId,
-      componentCount: requestBody.components.length,
-      hasHeaderComponent: !!media,
-      bodyParameterCount: bodyParameters?.length || 0,
-      legacyButtonComponentCount: buttonComponents.length,
-      runtimeButtonComponentCount: runtimeButtonComponents.length,
-      hasWabaId: !!wabaId,
-      senderLabel: requestBody.sender_label,
-    });
-
     const response = (await this.request('POST', '/api/v1/whatsapp/send/template', requestBody)) as {
       ProviderMessageID?: string;
       Status?: string;
@@ -582,13 +545,6 @@ export class WhatsAppClient {
       wabaId,
       senderLabel,
     } = params;
-
-    log.debug('Sending carousel message', {
-      templateId,
-      phoneNumber,
-      cardCount: cards.length,
-      wabaId,
-    });
 
     // Build carousel cards
     const carouselCards = cards.map((card, cardIndex) => {
@@ -631,13 +587,6 @@ export class WhatsAppClient {
       // Build button components for this card (only Quick Reply buttons)
       const cardButtonComponents = this.buildButtonComponents(card.buttons);
 
-      log.debug('Building carousel card', {
-        cardIndex,
-        hasButtons: !!card.buttons && card.buttons.length > 0,
-        buttonCount: card.buttons?.length || 0,
-        buttonComponentCount: cardButtonComponents.length,
-      });
-
       return {
         card_index: cardIndex,
         components: [
@@ -677,8 +626,6 @@ export class WhatsAppClient {
 
     // Add WABA config
     const requestBody = withWabaConfig(baseRequestBody, { wabaId, senderLabel });
-
-    log.debug('Carousel message request payload', { requestBody: JSON.stringify(requestBody) });
 
     const response = (await this.request('POST', '/api/v1/whatsapp/send/template', requestBody)) as {
       ProviderMessageID?: string;
