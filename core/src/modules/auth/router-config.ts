@@ -461,7 +461,7 @@ export function createAuthRouterConfig(deps: AuthRouterDeps) {
         });
 
         // Debug logging for permission resolution
-        if (process.env.NODE_ENV === 'development' || process.env.DEBUG_AUTH === 'true') {
+        if (process.env.NODE_ENV === 'development') {
           console.log(`getCurrentUser: Found ${userRoleAssignments.length} role assignments for user ${numericUserId}`);
           userRoleAssignments.forEach((assignment: any, idx: number) => {
             const rolePermsCount = assignment.role?.rolePermissions?.length ?? 0;
@@ -544,7 +544,7 @@ export function createAuthRouterConfig(deps: AuthRouterDeps) {
           updatedAt: user.updatedAt,
         };
 
-        if (process.env.NODE_ENV === 'development' || process.env.DEBUG_AUTH === 'true') {
+        if (process.env.NODE_ENV === 'development') {
           const adminPerms = result.permissions.filter((p: any) => p.slug?.startsWith('admin:'));
           console.log(`getCurrentUser successful: ${result.email}, permissions: ${result.permissions.length} (${adminPerms.length} admin), roles: ${result.roles.length}, orgs: ${result.availableOrgs.length}`);
           if (adminPerms.length > 0) {
