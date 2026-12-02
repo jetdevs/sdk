@@ -271,7 +271,6 @@ export async function createDatabase<TSchema extends Record<string, unknown>>(
  * - DATABASE_URL: Connection URL
  * - DATABASE_DRIVER: Driver to use (optional, auto-detected if not set)
  * - DATABASE_POOL_MAX: Max connections (optional)
- * - DATABASE_DEBUG: Enable debug logging (optional)
  *
  * @param schema - Database schema for Drizzle ORM
  * @returns Database instance
@@ -291,12 +290,9 @@ export async function createDatabaseFromEnv<TSchema extends Record<string, unkno
     ? parseInt(process.env.DATABASE_POOL_MAX, 10)
     : undefined;
 
-  const debug = process.env.DATABASE_DEBUG === 'true';
-
   return createDatabase({
     schema,
     pool: poolMax ? { max: poolMax } : undefined,
-    debug,
   });
 }
 
