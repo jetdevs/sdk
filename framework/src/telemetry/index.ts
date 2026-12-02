@@ -137,19 +137,6 @@ export async function trackMetric(
     tags.org_id = String(rlsContext.orgId);
   }
 
-  // In production, send to metrics service (Datadog, CloudWatch, etc.)
-  if (process.env.METRICS_ENABLED === 'true') {
-    // TODO: Implement actual metrics sending
-    // await metricsClient.send({
-    //   metric: name,
-    //   type,
-    //   value,
-    //   tags,
-    //   unit,
-    //   timestamp: Date.now(),
-    // });
-  }
-
   // Log in development
   if (process.env.NODE_ENV === 'development') {
     console.log(`[METRIC] ${name}`, { type, value, tags, unit });
@@ -180,12 +167,6 @@ export async function trackEvent(
     userId: rlsContext?.userId,
     properties,
   };
-
-  // In production, send to analytics service (Segment, Mixpanel, etc.)
-  if (process.env.ANALYTICS_ENABLED === 'true') {
-    // TODO: Implement actual event tracking
-    // await analytics.track(event);
-  }
 
   // Log in development
   if (process.env.NODE_ENV === 'development') {
@@ -220,14 +201,6 @@ export async function captureError(
     userId: rlsContext?.userId,
     ...context,
   };
-
-  // In production, send to error monitoring service (Sentry, etc.)
-  if (process.env.ERROR_MONITORING_ENABLED === 'true') {
-    // TODO: Implement actual error capture
-    // await Sentry.captureException(error, {
-    //   tags: errorContext,
-    // });
-  }
 
   // Log in development
   if (process.env.NODE_ENV === 'development') {
