@@ -2,6 +2,8 @@
 
 Runtime attempt/deadline budgets are recorded in [SDK limits](../LIMITS.md#connect-introspection).
 
+Retries apply only to the read-only introspection request. The retry log contains the attempt count, cap and prior HTTP status; it contains no token, client credentials or response body.
+
 A brand-neutral **OIDC Relying-Party (RP) client SDK**. Use it to add "Connect" SSO
 (OpenID Connect) against any compatible identity provider — the IdP base URL, client
 credentials, and branding all live in **your** configuration, never in the SDK.

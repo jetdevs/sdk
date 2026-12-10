@@ -183,6 +183,7 @@ async function introspectOperation(token: string, cfg: ConnectClientConfig, cont
     let res!: Response
     for (let attempt = 0; attempt < 2; attempt++) {
       if (controller.signal.aborted || Date.now() >= deadline) throw new ConnectTransportError('introspection total deadline exceeded')
+      if (attempt > 0) console.warn('[connect-introspection] retrying read-only issuer check', { attempt: attempt + 1, maxAttempts: 2, status: res.status })
       res = await Promise.race([(cfg.fetchImpl ?? fetch)(url, {
         method: 'POST', cache: 'no-store', signal: controller.signal,
         headers: { Authorization: basicAuth(cfg.clientId, cfg.clientSecret), 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },

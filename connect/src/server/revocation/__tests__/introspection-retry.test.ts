@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { introspectConnectToken, refreshConnectTokens, ConnectTransportError, type ConnectClientConfig } from '../introspection.js'
@@ -7,6 +7,8 @@ const cfg = (fetchImpl: typeof fetch): ConnectClientConfig => ({ issuer: 'https:
 const active = () => Response.json({ active: true, sub: '1', cv: 2, aeid: 'epoch' })
 
 describe('bounded introspection retry', () => {
+  beforeEach(() => { vi.spyOn(console, 'warn').mockImplementation(() => {}) })
+  afterEach(() => vi.restoreAllMocks())
   it.each([502, 503, 504])('retries %s once and disposes its response before retry', async status => {
     const cancel = vi.fn()
     const fetcher = vi.fn().mockResolvedValueOnce(new Response(new ReadableStream({ cancel }), { status })).mockImplementationOnce(async () => {
@@ -16,12 +18,15 @@ describe('bounded introspection retry', () => {
     expect(fetcher).toHaveBeenCalledTimes(2)
     expect(fetcher.mock.calls[0][1].signal).toBe(fetcher.mock.calls[1][1].signal)
     expect(fetcher.mock.calls[0][1].signal.aborted).toBe(true)
+    expect(console.warn).toHaveBeenCalledExactlyOnceWith('[connect-introspection] retrying read-only issuer check', { attempt: 2, maxAttempts: 2, status })
+    expect(JSON.stringify(vi.mocked(console.warn).mock.calls)).not.toContain('fixture-secret')
   })
 
   it.each([400, 401, 403, 429, 500, 501])('does not retry HTTP %s', async status => {
     const fetcher = vi.fn(async () => new Response(null, { status }))
     await expect(introspectConnectToken('token', cfg(fetcher))).rejects.toBeInstanceOf(ConnectTransportError)
     expect(fetcher).toHaveBeenCalledOnce()
+    expect(console.warn).not.toHaveBeenCalled()
   })
 
   it('fails closed after two eligible failures and does not cache the failure', async () => {
@@ -53,6 +58,7 @@ describe('bounded introspection retry', () => {
     release()
     const result = await Promise.all([first, second])
     expect(result[0]).toEqual(result[1]); expect(fetcher).toHaveBeenCalledTimes(2)
+    expect(console.warn).toHaveBeenCalledOnce()
   })
 
   it('bounds body reading, aborts transport and clears the in-flight entry', async () => {
