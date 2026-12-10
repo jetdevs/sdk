@@ -145,3 +145,10 @@ The existing generic provisioning error contract for this write is unchanged.
 Disconnect rejects HTTP redirects, including cross-origin 307/308, before sending
 its internal key or identifiers to the destination. Other provisioning methods
 retain their existing transport behavior.
+# Transient introspection failures
+
+`introspectConnectToken` retries an issuer 502, 503 or 504 once, immediately, inside one total 5,000 ms default budget (`timeoutMs` overrides that budget). The budget covers both requests, response disposal and body reading; the parsed result is checked against the deadline before acceptance. Synchronous JSON parsing cannot be interrupted, so an over-budget result is rejected afterwards. Timeout, network errors, aborts, 429, other statuses, inactive answers and malformed bodies are not retried.
+
+Concurrent calls with the same issuer, client credentials and token share one operation, including direct sign-in and freshness checks. The first caller's budget applies to all waiters; joining never resets it. An optional introspection `signal` cancels the shared operation for every waiter, which fails closed. Transport signals, timers and abort listeners are cleaned up. Only in-flight work is shared here; existing freshness caches still store and validate successful issuer answers, never transport failures.
+
+The shared HTTP helper, refresh exchange, account-version and other transports are unchanged. Consumers must build this exact SDK source before deploying the mobile fix; source presence alone does not verify their deployed SDK binding. No package publication or other app release is implied.

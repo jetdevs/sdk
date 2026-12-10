@@ -31,6 +31,9 @@
  * Ported-From: cadra-web@b615864c:src/server/auth/connect-introspection.ts
  */
 
+import { createHash } from 'node:crypto'
+import { processState } from '../../internal/process-state.js'
+
 /** RFC 7662 response, narrowed to what the epoch check reads. */
 export type IntrospectionResult =
   | { active: false }
@@ -57,6 +60,8 @@ export interface ConnectClientConfig {
   fetchImpl?: typeof fetch
   /** Per-call deadline. Default 5s — a hung IdP must not hang every request. */
   timeoutMs?: number
+  /** Introspection only: aborting any waiter cancels its shared operation, fail closed for all waiters. */
+  signal?: AbortSignal
 }
 
 /** The issuer could not be asked, or answered with something that is not a verdict. */
@@ -144,32 +149,81 @@ const str = (v: unknown): string | null => (typeof v === 'string' && v.length > 
  */
 export async function introspectConnectToken(token: string, cfg: ConnectClientConfig): Promise<IntrospectionResult> {
   if (!token) return { active: false }
+  if (cfg.signal?.aborted) throw new ConnectTransportError('introspection aborted')
+  const fetcher = cfg.fetchImpl ?? fetch
+  let calls = introspectionCalls.get(fetcher)
+  if (!calls) { calls = new Map(); introspectionCalls.set(fetcher, calls) }
+  const key = createHash('sha256').update(JSON.stringify([trimSlash(cfg.issuer), cfg.clientId, cfg.clientSecret, token])).digest('hex')
+  let operation = calls.get(key)
+  if (!operation) {
+    const controller = new AbortController()
+    const promise = introspectOperation(token, cfg, controller).finally(() => calls!.delete(key))
+    operation = { controller, promise }; calls.set(key, operation)
+  }
+  const abort = () => operation!.controller.abort()
+  cfg.signal?.addEventListener('abort', abort, { once: true })
+  try { return await operation.promise }
+  finally { cfg.signal?.removeEventListener('abort', abort) }
+}
+
+const introspectionCalls = processState('introspection.calls', () => new WeakMap<typeof fetch, Map<string, { controller: AbortController; promise: Promise<IntrospectionResult> }>>())
+
+async function introspectOperation(token: string, cfg: ConnectClientConfig, controller: AbortController): Promise<IntrospectionResult> {
   const url = `${trimSlash(cfg.issuer)}/oauth/introspect`
-  const res = await postForm(url, new URLSearchParams({ token, token_type_hint: 'access_token' }), cfg)
-  if (res.status !== 200) {
-    // RFC 7662 §2.2: a valid request about an unknown token is a 200 with
-    // active:false. Anything else — 401 (our client credentials refused), 5xx,
-    // a redirect — is the issuer failing to answer, not a verdict.
-    throw new ConnectTransportError(`introspection returned HTTP ${res.status}`)
-  }
-  let body: Record<string, unknown>
+  const timeoutMs = cfg.timeoutMs ?? 5_000
+  const deadline = Date.now() + timeoutMs
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  let onAbort!: () => void
+  const aborted = new Promise<never>((_, reject) => {
+    onAbort = () => reject(new ConnectTransportError('introspection aborted or total deadline exceeded'))
+    controller.signal.addEventListener('abort', onAbort, { once: true })
+  })
   try {
-    body = (await res.json()) as Record<string, unknown>
+    const form = new URLSearchParams({ token, token_type_hint: 'access_token' }).toString()
+    let res!: Response
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (controller.signal.aborted || Date.now() >= deadline) throw new ConnectTransportError('introspection total deadline exceeded')
+      res = await Promise.race([(cfg.fetchImpl ?? fetch)(url, {
+        method: 'POST', cache: 'no-store', signal: controller.signal,
+        headers: { Authorization: basicAuth(cfg.clientId, cfg.clientSecret), 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+        body: form,
+      }), aborted])
+      if (attempt !== 0 || ![502, 503, 504].includes(res.status)) break
+      await Promise.race([res.body?.cancel(), aborted])
+    }
+    if (res.status !== 200) {
+      // RFC 7662 §2.2: a valid request about an unknown token is a 200 with
+      // active:false. Anything else — 401 (our client credentials refused), 5xx,
+      // a redirect — is the issuer failing to answer, not a verdict.
+      throw new ConnectTransportError(`introspection returned HTTP ${res.status}`)
+    }
+    let body: Record<string, unknown>
+    try {
+      body = (await Promise.race([res.json(), aborted])) as Record<string, unknown>
+    } catch (err) {
+      throw new ConnectTransportError('introspection body is not JSON', err)
+    }
+    if (controller.signal.aborted || Date.now() >= deadline) throw new ConnectTransportError('introspection total deadline exceeded')
+    if (!body || typeof body !== 'object' || typeof body.active !== 'boolean') {
+      throw new ConnectTransportError('introspection body has no boolean `active`')
+    }
+    if (!body.active) return { active: false }
+    return {
+      active: true,
+      sub: str(body.sub),
+      cv: num(body.cv),
+      aeid: str(body.aeid),
+      grantId: str(body.grant_id) ?? str(body.grantId),
+      exp: num(body.exp),
+      clientId: str(body.client_id),
+    }
   } catch (err) {
-    throw new ConnectTransportError('introspection body is not JSON', err)
-  }
-  if (!body || typeof body !== 'object' || typeof body.active !== 'boolean') {
-    throw new ConnectTransportError('introspection body has no boolean `active`')
-  }
-  if (!body.active) return { active: false }
-  return {
-    active: true,
-    sub: str(body.sub),
-    cv: num(body.cv),
-    aeid: str(body.aeid),
-    grantId: str(body.grant_id) ?? str(body.grantId),
-    exp: num(body.exp),
-    clientId: str(body.client_id),
+    if (err instanceof ConnectTransportError) throw err
+    throw new ConnectTransportError('Connect introspection unavailable', err)
+  } finally {
+    clearTimeout(timer)
+    controller.signal.removeEventListener('abort', onAbort)
+    controller.abort()
   }
 }
 
