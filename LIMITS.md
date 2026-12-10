@@ -1,0 +1,8 @@
+# SDK limits
+
+## Connect introspection
+
+| Limit and source | Reason | Behavior and visibility | Change/recovery route |
+| --- | --- | --- | --- |
+| At most 2 HTTP attempts (1 retry) per shared introspection operation; `connect/src/server/revocation/introspection.ts`, `introspectOperation` | Stanley's 10 December 2026 mobile Save/handoff fix. Recover from an issuer 502, 503 or 504 without a retry burst. | Only the first 502/503/504 response permits a second attempt. Concurrent callers with the same fetch implementation, issuer, client credentials and token share that attempt pair. Inactive/malformed responses, other statuses, network failures and cancellation do not retry. Failure remains a `ConnectTransportError` or inactive verdict for the existing caller to refuse. | Existing Cadra auth owner reviews changes to this budget; there is no new environment switch. A later call starts a fresh operation after the settled entry is removed. |
+| 5,000 ms default total introspection deadline, or the caller's existing `timeoutMs`; same source, `introspectOperation` | Preserve the existing default wait while bounding the new retry and response-body read. | Both attempts, response disposal and JSON body reading share the first caller's deadline. Joining callers do not reset it. Deadline or explicit waiter cancellation aborts the shared operation and fails closed for every waiter. This does not add a retry/deadline policy to token refresh or account-version lookup. | A successful later check follows the existing caller path. Permanent inactive/auth failures still require the existing sign-in/recovery flow. Owner review and deployed-consumer verification are required before publishing this change. |
