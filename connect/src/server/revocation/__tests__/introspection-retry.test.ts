@@ -8,7 +8,7 @@ const active = () => Response.json({ active: true, sub: '1', cv: 2, aeid: 'epoch
 
 describe('bounded introspection retry', () => {
   beforeEach(() => { vi.spyOn(console, 'warn').mockImplementation(() => {}) })
-  afterEach(() => vi.restoreAllMocks())
+  afterEach(() => { vi.restoreAllMocks() })
   it.each([502, 503, 504])('retries %s once and disposes its response before retry', async status => {
     const cancel = vi.fn()
     const fetcher = vi.fn().mockResolvedValueOnce(new Response(new ReadableStream({ cancel }), { status })).mockImplementationOnce(async () => {
@@ -18,7 +18,8 @@ describe('bounded introspection retry', () => {
     expect(fetcher).toHaveBeenCalledTimes(2)
     expect(fetcher.mock.calls[0][1].signal).toBe(fetcher.mock.calls[1][1].signal)
     expect(fetcher.mock.calls[0][1].signal.aborted).toBe(true)
-    expect(console.warn).toHaveBeenCalledExactlyOnceWith('[connect-introspection] retrying read-only issuer check', { attempt: 2, maxAttempts: 2, status })
+    expect(console.warn).toHaveBeenCalledTimes(1)
+    expect(console.warn).toHaveBeenCalledWith('[connect-introspection] retrying read-only issuer check', { attempt: 2, maxAttempts: 2, status })
     expect(JSON.stringify(vi.mocked(console.warn).mock.calls)).not.toContain('fixture-secret')
   })
 
