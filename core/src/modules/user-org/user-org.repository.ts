@@ -103,6 +103,18 @@ export function createUserOrgRepository(
 
   const { userRoles, users, roles, orgs } = tables;
 
+  /**
+   * An organization and the ones directly below it. "Below" is OPTIONAL schema:
+   * core's own orgs table has no parent column, so there it is the
+   * organization alone.
+   */
+  const withBelow = (orgId: number) => {
+    const parentOrgIdColumn = (orgs as { parentOrgId?: any }).parentOrgId;
+    return parentOrgIdColumn
+      ? or(eq(orgs.id, orgId), eq(parentOrgIdColumn, orgId))!
+      : eq(orgs.id, orgId);
+  };
+
   return class UserOrgRepository {
     public db: PostgresJsDatabase<any>;
 
@@ -775,9 +787,14 @@ export function createUserOrgRepository(
     }
 
     /**
-     * Get all assignable organizations (all active orgs)
+     * Get the active organizations a person can be given a role in.
+     *
+     * The orgs table has no row security, so this filter is the only one.
+     *
+     * @param orgId - The caller's organization: it and the ones below it.
+     *   null means every organization: platform staff only.
      */
-    async getAssignableOrganizations(): Promise<AssignableOrganization[]> {
+    async getAssignableOrganizations(orgId: number | null): Promise<AssignableOrganization[]> {
       return withTelemetry(
         'user-org-repo.getAssignableOrganizations',
         async () => {
@@ -790,7 +807,11 @@ export function createUserOrgRepository(
               isActive: orgs.isActive,
             })
             .from(orgs)
-            .where(eq(orgs.isActive, true))
+            .where(
+              orgId === null
+                ? eq(orgs.isActive, true)
+                : and(eq(orgs.isActive, true), withBelow(orgId))
+            )
             .orderBy(asc(orgs.name));
 
           return organizations as AssignableOrganization[];
@@ -799,17 +820,28 @@ export function createUserOrgRepository(
     }
 
     /**
-     * Get user's roles across all organizations
+     * Get a user's active roles
+     *
+     * @param orgId - The caller's organization: only roles in it and in the
+     *   ones below it, with the organization's id and name. null means every
+     *   organization, platform-wide roles and the whole organization row:
+     *   platform staff only.
      */
-    async getUserRolesAllOrgs(userId: number): Promise<UserRoleAllOrgs[]> {
+    async getUserRolesAllOrgs(userId: number, orgId: number | null): Promise<UserRoleAllOrgs[]> {
       return withTelemetry('user-org-repo.getUserRolesAllOrgs', async () => {
         const userRolesData = await (this.db as any).query.userRoles.findMany({
           where: and(
             eq(userRoles.userId, userId),
-            eq(userRoles.isActive, true)
+            eq(userRoles.isActive, true),
+            orgId === null
+              ? undefined
+              : inArray(
+                  userRoles.orgId,
+                  this.db.select({ id: orgs.id }).from(orgs).where(withBelow(orgId))
+                )
           ),
           with: {
-            org: true,
+            org: orgId === null ? true : { columns: { id: true, name: true } },
             role: true,
           },
         });
