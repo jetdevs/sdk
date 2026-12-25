@@ -54,6 +54,13 @@
  * may only accept a 25 s-old answer (the parent answering slides) gets a
  * re-read.
  *
+ * NO ANSWER IS NOT AN END (p213 CON-01). `unreadable` has two causes: Connect
+ * answered and could not place the credential, or nobody answered (Connect is
+ * being released, the network failed, nothing is configured). The second one
+ * carries `facts.noAnswer`. Both refuse. Only the first may end a session: a
+ * session nobody could check stays in the browser, opens nothing, and is asked
+ * about again.
+ *
  * FAIL CLOSED, WITH ONE DELIBERATE SPLIT. A Connect-bound credential is
  * refused when the ISSUER cannot vouch for it — no answer, an indeterminate
  * answer, or no store configured at all. A local-store read that THROWS (the
@@ -181,6 +188,14 @@ export interface FreshnessFacts {
    * Connect-bound credential was judged on the issuer's live answer alone.
    */
   localStore?: 'unreadable'
+  /**
+   * p213 CON-01 — nobody answered: Connect (or the store) could not be asked, so
+   * nothing is known about this credential. Set only next to `unreadable`. It is
+   * still a refusal (no answer, no entry), but it ends nothing: the caller keeps
+   * the session as it was and asks again. Absent on every answer Connect gave,
+   * `found: false` and an unknown epoch included.
+   */
+  noAnswer?: true
 }
 
 export type FreshnessVerdict =
@@ -436,6 +451,11 @@ export async function assertCredentialFresh(epoch: CredentialEpoch, deps: Freshn
   const execute = deps.execute
   const f: FreshnessFacts = facts(nowMs)
   const refuse = (reason: FreshnessRefusal): FreshnessVerdict => ({ ok: false, reason, facts: f })
+  /** Nobody could be asked, or nobody answered. Refused, and marked as no answer (FreshnessFacts.noAnswer). */
+  const refuseNoAnswer = (): FreshnessVerdict => {
+    f.noAnswer = true
+    return refuse('unreadable')
+  }
 
   // The credential's own binding decides which rule applies, BEFORE any read
   // that could fail — the split must not itself depend on the store.
@@ -507,13 +527,13 @@ export async function assertCredentialFresh(epoch: CredentialEpoch, deps: Freshn
   // first and take the binding and the epoch from the answer.
   if (epoch.kind === 'oidc' && epoch.epochFromIntrospection && epoch.accessToken) {
     const cfg = deps.connect ?? null
-    if (!cfg) return refuse('unreadable')
+    if (!cfg) return refuseNoAnswer()
     let r: IntrospectionResult
     try {
       r = await cachedIntrospect(epoch.accessToken, cfg, nowMs, maxAgeMs)
     } catch (err) {
       logTransport(logger, err)
-      return refuse('unreadable')
+      return refuseNoAnswer()
     }
     if (!r.active) {
       f.active = false
@@ -549,7 +569,7 @@ export async function assertCredentialFresh(epoch: CredentialEpoch, deps: Freshn
   // on, and admits only on the issuer's own live, current answer (step 2, or
   // the lookup below when step 2 asked nobody). No store configured at all
   // still refuses — that is a deployment fault, not a blip.
-  if (mirrorUnreadable && !storeThrew) return refuse('unreadable')
+  if (mirrorUnreadable && !storeThrew) return refuseNoAnswer()
 
   // 1. Revocation. A ledger that cannot be read no longer refuses here; it
   //    marks the check so the issuer must vouch (p77 a1). A ledger that reads
@@ -581,7 +601,7 @@ export async function assertCredentialFresh(epoch: CredentialEpoch, deps: Freshn
   const carried: number = cv
   const askLookup = async (): Promise<FreshnessVerdict | null> => {
     const cfg = deps.lookup ?? null
-    if (!cfg) return refuse('unreadable')
+    if (!cfg) return refuseNoAnswer()
     const sourceUserRef = epoch.sourceUserRef ?? epoch.localUserId
     if (sourceUserRef == null) return refuse('unreadable')
     const q = { sub: boundSub, sourceUserRef, aeid, grantId }
@@ -590,7 +610,7 @@ export async function assertCredentialFresh(epoch: CredentialEpoch, deps: Freshn
       a = await cachedLookup(q, cfg, nowMs, maxAgeMs)
     } catch (err) {
       logTransport(logger, err)
-      return refuse('unreadable')
+      return refuseNoAnswer()
     }
     f.epoch = a.epoch
     f.grant = a.grant
@@ -622,13 +642,13 @@ export async function assertCredentialFresh(epoch: CredentialEpoch, deps: Freshn
     // read above).
     if (epoch.accessToken && !epoch.epochFromIntrospection) {
       const cfg = deps.connect ?? null
-      if (!cfg) return refuse('unreadable')
+      if (!cfg) return refuseNoAnswer()
       let r: IntrospectionResult
       try {
         r = await cachedIntrospect(epoch.accessToken, cfg, nowMs, maxAgeMs)
       } catch (err) {
         logTransport(logger, err)
-        return refuse('unreadable')
+        return refuseNoAnswer()
       }
       if (!r.active) {
         f.active = false
@@ -663,7 +683,7 @@ export async function assertCredentialFresh(epoch: CredentialEpoch, deps: Freshn
       const refused = await askLookup()
       if (refused) return refused
     }
-    if (source === 'mirror') return refuse('unreadable')
+    if (source === 'mirror') return refuseNoAnswer()
     logger.warn('[connect-freshness] local store unreadable — admitted on the issuer\'s live answer', {
       userId: epoch.localUserId,
       source,
@@ -878,13 +898,13 @@ export async function assertSessionTokenFresh(token: SessionEpochToken, deps: Fr
   const expiresAt = token.connectAccessTokenExpiresAt
   const expiring = expiresAt != null && expiresAt - REFRESH_SKEW_SECONDS <= Math.floor(nowMs / 1000)
   if (expiring && token.connectRefreshToken) {
-    if (!cfg) return { ok: false, reason: 'unreadable', facts: facts(nowMs) }
+    if (!cfg) return { ok: false, reason: 'unreadable', facts: facts(nowMs, { noAnswer: true }) }
     let refreshed: RefreshResult
     try {
       refreshed = await refreshConnectSessionOnce(token.connectRefreshToken, cfg, nowMs)
     } catch (err) {
       logTransport(deps.logger ?? console, err)
-      return { ok: false, reason: 'unreadable', facts: facts(nowMs) }
+      return { ok: false, reason: 'unreadable', facts: facts(nowMs, { noAnswer: true }) }
     }
     if (!refreshed.ok) {
       ;(deps.logger ?? console).log('[connect-freshness] refresh refused by the issuer:', refreshed.error)
