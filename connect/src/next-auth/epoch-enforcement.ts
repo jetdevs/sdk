@@ -16,6 +16,10 @@
  *   `enforce` — returns the refusal shape `{ ...token, userId: 0, sub: undefined }`,
  *               which every app's `session()` already reads as "no session"
  *               (the blacklist path's shape, cadra-web `auth-simple.ts:708`).
+ * NO ANSWER (p213 CON-01). In `enforce`, a check nobody answered
+ * (`facts.noAnswer`) returns `uncheckedToken`: still "no session" for every
+ * reader, and the token can be put back as it was (unchecked-session.ts). Only
+ * an answer ends a session.
  * A legacy session (no `cv`/`aeid`, no access token — minted before the epoch
  * transport existed) is `no_epoch`: admitted in `warn`, refused in `enforce`,
  * never grandfathered (D15, D20).
@@ -38,6 +42,7 @@ import {
   type FreshnessVerdict,
   type SessionEpochToken,
 } from '../server/revocation/freshness.js'
+import { restoreUncheckedToken, uncheckedToken } from './unchecked-session.js'
 
 export type EpochEnforcementMode = 'warn' | 'enforce'
 
@@ -67,7 +72,8 @@ export const WOULD_REFUSE_PREFIX = '[connect-epoch] would_refuse'
  */
 export function withEpochEnforcement(mode: EpochEnforcementMode, deps: EpochEnforcementDeps) {
   const logger = deps.logger ?? console
-  return async <T extends SessionEpochToken & Record<string, unknown>>(token: T): Promise<T> => {
+  return async <T extends SessionEpochToken & Record<string, unknown>>(incoming: T): Promise<T> => {
+    const token = restoreUncheckedToken(incoming)
     // Freeze the fallback authTime on first use so it stops moving with iat (§4.5).
     if (typeof token.authTime !== 'number' && typeof token.iat === 'number') token.authTime = token.iat
     let verdict: FreshnessVerdict
@@ -77,7 +83,7 @@ export function withEpochEnforcement(mode: EpochEnforcementMode, deps: EpochEnfo
       // The primitive does not throw; if it ever does, a Connect-bound
       // credential must not slip through on the exception path.
       logger.error('[connect-epoch] freshness check threw:', err)
-      verdict = { ok: false, reason: 'unreadable', facts: { version: null, active: null, epoch: null, grant: null, revokedAfter: null, checkedAt: deps.nowMs ?? Date.now() } }
+      verdict = { ok: false, reason: 'unreadable', facts: { version: null, active: null, epoch: null, grant: null, revokedAfter: null, checkedAt: deps.nowMs ?? Date.now(), noAnswer: true } }
       if (!token.connectIssuer) return token
     }
     deps.onVerdict?.(verdict, token)
@@ -85,6 +91,10 @@ export function withEpochEnforcement(mode: EpochEnforcementMode, deps: EpochEnfo
     if (mode === 'warn') {
       logger.warn(`${WOULD_REFUSE_PREFIX} ${verdict.reason}`, { userId: token.userId ?? null, kind: token.connectKind ?? (token.connectIssuer ? 'oidc' : 'local') })
       return token
+    }
+    if (verdict.facts.noAnswer) {
+      logger.warn('[connect-epoch] unchecked: nobody answered, the session waits', { userId: token.userId ?? null, reason: verdict.reason })
+      return uncheckedToken(token)
     }
     logger.log('[connect-epoch] refused', { userId: token.userId ?? null, reason: verdict.reason })
     return refusedToken(token)

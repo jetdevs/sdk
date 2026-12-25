@@ -469,6 +469,18 @@ describe('session-freshness (AC7)', () => {
     expect((await h.call(lineage({ issuer: h.idp.issuer, cv: 'x' }), { path: FRESHNESS })).status).toBe(400)
   })
 
+  it('p213 CON-01: nobody at Connect answers → fresh false, unreadable, and noAnswer says that nothing is known; an answer that cannot place the lineage carries no such mark', async () => {
+    if (skip()) return
+    await seedUser(h.db.sql, { id: 5, email: 'p@example.test', connectSub: '505', issuer: h.idp.issuer, authority: 'connect' })
+    h.idp.accountVersion.set('505|5', 503)
+    const away = await h.call(lineage({ issuer: h.idp.issuer }), { path: FRESHNESS })
+    expect(away.json).toMatchObject({ fresh: false, reason: 'unreadable', noAnswer: true })
+    h.idp.accountVersion.set('505|5', { found: false, cv: null, active: null, epoch: 'unknown', grant: 'unknown' } as never)
+    const unplaced = await h.call(lineage({ issuer: h.idp.issuer }), { path: FRESHNESS })
+    expect(unplaced.json).toMatchObject({ fresh: false, reason: 'unreadable' })
+    expect(unplaced.json).not.toHaveProperty('noAnswer')
+  })
+
   // p77 FIX-issuer-isolation (STORY-033 AC3, F2): the route used to pass the
   // body's issuer through as the lineage's while the lookup always asked the
   // CONFIGURED issuer — so a lineage naming Cadra Connect with a colliding sub

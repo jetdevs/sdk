@@ -97,6 +97,47 @@ describe('withEpochEnforcement (AC2, D20)', () => {
     expect(refusedToken({ userId: 9, sub: 'x' })).toEqual({ userId: 0, sub: undefined })
   })
 
+  it('p213 CON-01: nobody answers → no session, and the same session goes on at the first answer; a reset in that time ends it at the first answer', async () => {
+    if (dbDown) return
+    await seedUser(db!.sql, { id: 5, email: 'p@example.test', connectSub: '505', issuer: idp.issuer, authority: 'connect' })
+    const logger = { error: vi.fn(), warn: vi.fn(), log: vi.fn() }
+    const enforce = withEpochEnforcement('enforce', { execute: db!.sql.execute, lookup: { issuer: idp.issuer, rpKey: idp.rpKey }, logger })
+    const session = () => ({ ...staleSession(), sub: 'u-5' })
+
+    // Connect is being released: its proxy answers 503.
+    idp.accountVersion.set('505|5', 503)
+    const held = await enforce(session())
+    expect(held).toMatchObject({ userId: 0, sub: undefined }) // nothing opens
+    expect(await enforce(held)).toMatchObject({ userId: 0, sub: undefined }) // still nobody: still nothing
+
+    // It answers: the same person goes on.
+    idp.accountVersion.set('505|5', { found: true, cv: 1, active: true, epoch: 'fresh', grant: 'live' })
+    const back = await enforce(held)
+    expect(back).toEqual({ ...session(), authTime: 1_700_000_000 })
+    expect(logger.log).not.toHaveBeenCalledWith('[connect-epoch] refused', expect.anything())
+
+    // The password was reset while nobody answered: over at the first answer.
+    __resetFreshnessCachesForTests()
+    idp.accountVersion.set('505|5', 503)
+    const heldAgain = await enforce(session())
+    idp.accountVersion.set('505|5', { found: true, cv: 2, active: true, epoch: 'stale', grant: 'gone' })
+    expect(await enforce(heldAgain)).toMatchObject({ userId: 0, sub: undefined })
+    expect(logger.log).toHaveBeenCalledWith('[connect-epoch] refused', { userId: 5, reason: 'stale' })
+  })
+
+  it('p213 CON-01: an answer that cannot place the person ends the session as before (found:false)', async () => {
+    if (dbDown) return
+    await seedUser(db!.sql, { id: 5, email: 'p@example.test', connectSub: '505', issuer: idp.issuer, authority: 'connect' })
+    idp.accountVersion.set('505|5', { found: false, cv: null, active: null, epoch: 'unknown', grant: 'unknown' } as never)
+    const logger = { error: vi.fn(), warn: vi.fn(), log: vi.fn() }
+    const enforce = withEpochEnforcement('enforce', { execute: db!.sql.execute, lookup: { issuer: idp.issuer, rpKey: idp.rpKey }, logger })
+    const over = await enforce(staleSession())
+    expect(over.userId).toBe(0)
+    idp.accountVersion.set('505|5', { found: true, cv: 1, active: true, epoch: 'fresh', grant: 'live' })
+    expect((await enforce(over)).userId).toBe(0)
+    expect(logger.log).toHaveBeenCalledWith('[connect-epoch] refused', { userId: 5, reason: 'unreadable' })
+  })
+
   it('stampOnSignIn: an app_local epoch stamps issuer/sub/cv/kind and no aeid; a derived epoch is inherited verbatim with the parent authTime; a plain local sign-in reads localCv from users', async () => {
     if (dbDown) return
     await seedUser(db!.sql, { id: 8, email: 'o@example.test' })
