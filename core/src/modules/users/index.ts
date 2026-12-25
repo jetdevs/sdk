@@ -140,3 +140,5 @@ export type {
 // =============================================================================
 
 export { isUserSecretKey, omitUserSecrets, publicUserColumns } from './user-output';
+export { asOrgCallerReads } from './readable-user';
+export type { OrgCaller } from './readable-user';
