@@ -173,6 +173,26 @@ export async function refusePlatformWideAssignment(
 export function createUserOrgRouterConfig(deps: UserOrgRouterFactoryDeps) {
   const { Repository, TRPCError = DefaultTRPCError, getPrivilegedDb } = deps;
 
+  /**
+   * The organization a list is cut to: null (every organization) for platform
+   * staff, the caller's own for everybody else. `crossOrg` does not decide
+   * this, and row security does not either: orgs and users have none.
+   */
+  const listScope = ({ actor, service }: Pick<HandlerContext, 'actor' | 'service'>): number | null => {
+    if (isPlatformStaff(actor)) {
+      return null;
+    }
+    const ownOrgId =
+      (actor as any)?.effectiveOrgId ?? (actor as any)?.orgId ?? service.orgId ?? null;
+    if (!ownOrgId) {
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: 'No current organization context',
+      });
+    }
+    return ownOrgId;
+  };
+
   return {
     // -------------------------------------------------------------------------
     // GET CURRENT USER'S ORGANIZATION CONTEXT
@@ -466,8 +486,7 @@ export function createUserOrgRouterConfig(deps: UserOrgRouterFactoryDeps) {
     // Returns one row per holding (user + org + assigned at/by).
     // Platform staff see every org, including platform-wide (org NULL)
     // holdings such as Super User. Everyone else sees their own org only.
-    // `crossOrg` gives the handler a database that sees all orgs, so the
-    // org filter below is the scope for non-staff callers.
+    // `crossOrg` gives platform staff a database that sees all orgs.
     getUsersByRole: {
       type: 'query' as const,
       input: getUsersByRoleSchema,
@@ -475,19 +494,8 @@ export function createUserOrgRouterConfig(deps: UserOrgRouterFactoryDeps) {
       crossOrg: true,
       repository: Repository,
       handler: async (context: HandlerContext<{ roleId: number }>) => {
-        const { input, service, actor, repo } = context;
-        if (isPlatformStaff(actor)) {
-          return repo!.getRoleHolders(input.roleId, null);
-        }
-        const ownOrgId =
-          (actor as any)?.effectiveOrgId ?? (actor as any)?.orgId ?? service.orgId ?? null;
-        if (!ownOrgId) {
-          throw new TRPCError({
-            code: 'BAD_REQUEST',
-            message: 'No current organization context',
-          });
-        }
-        return repo!.getRoleHolders(input.roleId, ownOrgId);
+        const { input, repo } = context;
+        return repo!.getRoleHolders(input.roleId, listScope(context));
       },
     },
 
@@ -535,8 +543,10 @@ export function createUserOrgRouterConfig(deps: UserOrgRouterFactoryDeps) {
     },
 
     // -------------------------------------------------------------------------
-    // GET ALL ASSIGNABLE ORGANIZATIONS (admin)
+    // GET ASSIGNABLE ORGANIZATIONS
     // -------------------------------------------------------------------------
+    // `user:assign_roles` is a right of every org Owner and Admin: platform
+    // staff see every org, everyone else their own and the ones below it.
     getAssignableOrganizations: {
       type: 'query' as const,
       permission: 'user:assign_roles',
@@ -544,22 +554,24 @@ export function createUserOrgRouterConfig(deps: UserOrgRouterFactoryDeps) {
       repository: Repository,
       handler: async (context: HandlerContext) => {
         const { repo } = context;
-        return repo!.getAssignableOrganizations();
+        return repo!.getAssignableOrganizations(listScope(context));
       },
     },
 
     // -------------------------------------------------------------------------
     // GET USER'S ROLES ACROSS ALL ORGANIZATIONS
     // -------------------------------------------------------------------------
+    // Any user id can be asked for. Platform staff see every org; everyone
+    // else the roles in their own org and the ones below it.
     getUserRolesAllOrgs: {
       type: 'query' as const,
       permission: 'user:read',
       input: getUserRolesAllOrgsSchema,
-      crossOrg: true, // Required to see user's roles across ALL organizations
+      crossOrg: true, // Platform staff see the user's roles across ALL organizations
       repository: Repository,
       handler: async (context: HandlerContext<{ userId: number }>) => {
         const { input, repo } = context;
-        return repo!.getUserRolesAllOrgs(input.userId);
+        return repo!.getUserRolesAllOrgs(input.userId, listScope(context));
       },
     },
   };
