@@ -11,6 +11,7 @@
 import { and, ilike, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import type { IUserRepository } from './repository';
+import { asOrgCallerReads } from './readable-user';
 import { omitUserSecrets } from './user-output';
 import { namesForeignOrg } from '../organizations/org-scope';
 import { findRoleAssignmentRefusal } from '../rbac/assignable-role';
@@ -77,6 +78,15 @@ export interface UserRouterDeps {
    * Optional - if not provided, RLS-enabled db will be used.
    */
   withPrivilegedDb?: <T>(fn: (db: any) => Promise<T>) => Promise<T>;
+
+  /**
+   * Further columns of the app's users table that a caller who is not platform
+   * staff may read of a person. Everything not named here or in
+   * `readable-user.ts` stays inside. The last-seen fields need
+   * `withPrivilegedDb` instead: without it nobody but platform staff and the
+   * person reads them.
+   */
+  readableUserFields?: readonly string[];
 
   /**
    * Optional hook fired after a user is invited (created OR an existing user
@@ -264,7 +274,7 @@ async function ownerOrFrozen(
 export function createUserRouterConfig(deps: UserRouterDeps) {
   const resolveOwner = selectCredentialOwnerResolver(deps);
 
-  return withSafeUserOutput({
+  return withSafeUserOutput(deps, {
     // -------------------------------------------------------------------------
     // GET ALL USERS WITH STATS (org-scoped)
     // -------------------------------------------------------------------------
@@ -1119,14 +1129,58 @@ export function createUserRouterConfig(deps: UserRouterDeps) {
 }
 
 /**
+ * Where a person stands in the answer of a procedure: the answer itself, a
+ * list, or `users` of a page. "none": no other person in it. The type asks for
+ * every procedure, so a new one says what it answers.
+ */
+type UserAnswer = 'person' | 'list' | 'page' | 'none';
+
+const USER_ANSWERS = {
+  getAllWithStats: 'page',
+  getAllUsersSystem: 'page',
+  getAll: 'list',
+  getById: 'person',
+  invite: 'person',
+  create: 'person',
+  update: 'person',
+  delete: 'person',
+  // Counts, yes or no.
+  bulkUpdate: 'none', bulkDelete: 'none', assignRole: 'none', removeRole: 'none', removeFromOrg: 'none', checkUsername: 'none',
+  // About the caller.
+  getCurrentUserSettings: 'none', updateSessionPreference: 'none', updateThemePreference: 'none', changePassword: 'none',
+  getMyPermissions: 'none',
+} as const satisfies Record<string, UserAnswer>;
+
+/**
  * Every procedure's result passes through `omitUserSecrets`: a users row must
  * never reach a client with its password verifier, whichever repository (SDK
- * or an app subclass) produced it.
+ * or an app subclass) produced it. A person in it is then cut to what the
+ * caller may read (`readable-user.ts`).
  */
-function withSafeUserOutput<C extends Record<string, { handler: (...args: any[]) => any }>>(config: C): C {
-  for (const procedure of Object.values(config)) {
+function withSafeUserOutput<C extends Record<keyof typeof USER_ANSWERS, { handler: (...args: any[]) => any }>>(
+  deps: Pick<UserRouterDeps, 'withPrivilegedDb' | 'readableUserFields'>,
+  config: C & Record<Exclude<keyof C, keyof typeof USER_ANSWERS>, never>,
+): C {
+  for (const [name, procedure] of Object.entries(config) as Array<[keyof typeof USER_ANSWERS, C[keyof typeof USER_ANSWERS]]>) {
     const handler = procedure.handler;
-    procedure.handler = (async (...args: any[]) => omitUserSecrets(await handler(...args))) as typeof handler;
+    const answer: UserAnswer = USER_ANSWERS[name];
+    if (!answer) throw new Error(`user router: say in USER_ANSWERS what ${name} answers about a person`);
+    procedure.handler = (async (context: UserHandlerContext) => {
+      const result: any = omitUserSecrets(await handler(context));
+      const read = (rows: any[]) => asOrgCallerReads({
+        actor: context.actor,
+        userId: parseInt(context.service.userId),
+        orgId: context.service.orgId,
+        withPrivilegedDb: deps.withPrivilegedDb,
+        fields: deps.readableUserFields,
+      }, rows);
+
+      if (answer === 'list') return read(result);
+      if (answer === 'page') return { ...result, users: await read(result.users) };
+      // `update` can answer with a redirect to where the credential lives.
+      if (answer === 'person' && typeof result?.id === 'number') return (await read([result]))[0];
+      return result;
+    }) as typeof handler;
   }
   return config;
 }
