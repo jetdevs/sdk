@@ -10,13 +10,13 @@
  * Real handlers on the real repository on a real local Postgres, as its owner,
  * so that no row security can hold a row back: the code alone must.
  */
-import { getTableColumns } from 'drizzle-orm';
-import { boolean, integer, pgTable, text, type PgTable } from 'drizzle-orm/pg-core';
+import { boolean, integer, pgTable, text } from 'drizzle-orm/pg-core';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as schema from '../../db/schema';
 import { orgs, roles, userRoles, users } from '../../db/schema';
 import { openLocalTestDb } from '../auth/__test-support__/local-test-db';
+import { temporaryTable } from '../auth/__test-support__/temporary-table';
 import { createUserOrgService } from './service';
 import { createUserOrgRepository } from './user-org.repository';
 import { createUserOrgRouterConfig, userOrgRouterConfig } from './user-org.router-config';
@@ -31,24 +31,15 @@ const OF_OTHER = 12;
 
 const handle = await openLocalTestDb();
 
-/** One session (max: 1), so temporary tables hide any real ones and go away with it. */
-async function temporary(name: string, table: PgTable, extra = '') {
-  const columns = Object.values(getTableColumns(table)).map((c) => {
-    const type = c.getSQLType();
-    return `"${c.name}" ${type === 'serial' ? 'integer' : /^(uuid|text|integer|boolean|jsonb|varchar|timestamp|numeric)/.test(type) ? type : 'text'}`;
-  });
-  await handle!.client.unsafe(`CREATE TEMP TABLE "${name}" (${columns.join(', ')}${extra})`);
-}
-
 describe.skipIf(!handle)('organization lists are cut to the caller (YMS-3553)', () => {
   const db = handle ? drizzle(handle.client, { schema }) : (null as any);
   const { client } = handle ?? ({} as any);
 
   beforeAll(async () => {
-    await temporary('orgs', orgs, ', "parent_org_id" integer');
-    await temporary('users', users);
-    await temporary('roles', roles);
-    await temporary('user_roles', userRoles);
+    await temporaryTable(client, 'orgs', orgs, ', "parent_org_id" integer');
+    await temporaryTable(client, 'users', users);
+    await temporaryTable(client, 'roles', roles);
+    await temporaryTable(client, 'user_roles', userRoles);
     await client`INSERT INTO orgs (id, name, slug, description, is_active, parent_org_id) VALUES
       (${SHOP}, 'Shop', 'shop', 'ours', true, NULL), (${OTHER}, 'Other', 'other', 'not ours', true, NULL),
       (${BRAND}, 'Brand', 'brand', 'below Shop', true, ${SHOP}), (${CLOSED}, 'Closed', 'closed', NULL, false, ${SHOP})`;
