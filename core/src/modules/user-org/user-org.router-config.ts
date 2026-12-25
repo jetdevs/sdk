@@ -48,6 +48,7 @@ import {
 } from './schemas';
 import { createUserOrgRepository } from './user-org.repository';
 import { namesForeignOrg } from '../organizations/org-scope';
+import { readersOfLastSeen } from '../users/readable-user';
 import { findRoleAssignmentRefusal, isPlatformStaff, loadRoleAssignability } from '../rbac/assignable-role';
 
 /**
@@ -478,7 +479,9 @@ export function createUserOrgRouterConfig(deps: UserOrgRouterFactoryDeps) {
     //
     // Returns one row per holding (user + org + assigned at/by).
     // Platform staff see every org, including platform-wide (org NULL)
-    // holdings such as Super User. Everyone else sees their own org only.
+    // holdings such as Super User. Everyone else sees their own org only, and
+    // `lastSeenAt` only of a person who is in no other org: it is about all of
+    // them. That needs `getPrivilegedDb`; without it the date is null.
     // `crossOrg` gives platform staff a database that sees all orgs.
     getUsersByRole: {
       type: 'query' as const,
@@ -487,8 +490,23 @@ export function createUserOrgRouterConfig(deps: UserOrgRouterFactoryDeps) {
       crossOrg: true,
       repository: Repository,
       handler: async (context: HandlerContext<{ roleId: number }>) => {
-        const { input, repo } = context;
-        return repo!.getRoleHolders(input.roleId, listScope(context));
+        const { input, repo, actor, service } = context;
+        const orgId = listScope(context);
+        const holders = await repo!.getRoleHolders(input.roleId, orgId);
+        if (orgId === null) {
+          return holders;
+        }
+        const privilegedDb = getPrivilegedDb?.();
+        const lastSeen = await readersOfLastSeen(
+          {
+            actor,
+            userId: parseInt(service.userId),
+            orgId,
+            ...(privilegedDb && { withPrivilegedDb: (fn) => fn(privilegedDb) }),
+          },
+          holders.filter((h: any) => h.lastSeenAt != null).map((h: any) => h.id),
+        );
+        return holders.map((h: any) => (lastSeen.has(h.id) ? h : { ...h, lastSeenAt: null }));
       },
     },
 
