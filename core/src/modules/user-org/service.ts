@@ -37,6 +37,7 @@
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { orgs, roles, userRoles, users } from '../../db/schema';
 import { createUserOrgRepository, type UserOrgRepositoryConfig } from './user-org.repository';
+import { isPlatformStaff } from '../rbac/assignable-role';
 
 // =============================================================================
 // SERVICE TYPES
@@ -124,6 +125,8 @@ export interface UserOrgServiceContext {
   actor: {
     userId: string;
     orgId?: number;
+    /** Platform staff. Without it a list is cut to the caller's organization. */
+    isSystemUser?: boolean;
   };
   orgId?: number;
 }
@@ -282,6 +285,16 @@ export function createUserOrgService(deps?: UserOrgServiceDeps) {
         // Don't fail the main operation if real-time update fails
       }
     }
+  };
+
+  /** null (every organization) for platform staff, else the caller's own. */
+  const listScope = (ctx: UserOrgServiceContext): number | null => {
+    if (isPlatformStaff(ctx.actor)) return null;
+    const orgId = ctx.orgId ?? ctx.actor?.orgId;
+    if (!orgId) {
+      throw new ErrorClass({ code: 'BAD_REQUEST', message: 'No current organization context' });
+    }
+    return orgId;
   };
 
   return class UserOrgService {
@@ -886,14 +899,15 @@ export function createUserOrgService(deps?: UserOrgServiceDeps) {
     }
 
     /**
-     * Get all organizations that a user can be assigned to
-     * (All active organizations in the system)
+     * Get the organizations that a user can be assigned to: every active one
+     * for platform staff, the caller's own and the ones below it otherwise.
      */
     async getAssignableOrganizations(ctx: UserOrgServiceContext) {
+      const scope = listScope(ctx);
       return withTelemetry('user-org.getAssignableOrganizations', async () => {
         try {
           const repo = new UserOrgRepository(ctx.db);
-          return repo.getAssignableOrganizations();
+          return await repo.getAssignableOrganizations(scope);
         } catch (error) {
           console.error('Error getting assignable organizations:', error);
           throw new ErrorClass({
@@ -906,16 +920,18 @@ export function createUserOrgService(deps?: UserOrgServiceDeps) {
     }
 
     /**
-     * Get user's roles across all organizations
+     * Get user's roles: across all organizations for platform staff, in the
+     * caller's own and the ones below it otherwise.
      */
     async getUserRolesAllOrgs(
       userId: number,
       ctx: UserOrgServiceContext
     ): Promise<UserRoleAllOrgsResult[]> {
+      const scope = listScope(ctx);
       return withTelemetry('user-org.getUserRolesAllOrgs', async () => {
         try {
           const repo = new UserOrgRepository(ctx.db);
-          const userRolesData = await repo.getUserRolesAllOrgs(userId);
+          const userRolesData = await repo.getUserRolesAllOrgs(userId, scope);
 
           // Transform the data to include role type information
           return userRolesData.map((ur: any) => ({
