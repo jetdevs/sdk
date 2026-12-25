@@ -1,7 +1,7 @@
 /** p213 CON-01 — the page waits and sends the same request again. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { installSessionWait, isSessionWaiting, onSessionWaitChange } from '../session-wait.js'
+import { installSessionWait, isSessionWaiting, onSessionWaitChange, waitForSession } from '../session-wait.js'
 
 type Call = { url: string; body: unknown }
 let calls: Call[]
@@ -72,6 +72,20 @@ describe('installSessionWait', () => {
     expect((await Promise.all([a, b, c])).map((r) => r.status)).toEqual([200, 200, 200])
     expect(calls.filter((x) => x.url === '/api/auth/session')).toHaveLength(1)
     expect(calls.filter((x) => x.url.endsWith('/b')).map((x) => x.body)).toEqual(['again', 'again'])
+  })
+
+  it('a page the server could not build waits for the answer, and pauses even when there is one at once', async () => {
+    away = 1
+    const done = vi.fn()
+    void waitForSession().then(done)
+    expect(isSessionWaiting()).toBe(true)
+    await vi.advanceTimersByTimeAsync(999)
+    expect(calls).toHaveLength(0)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(done).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(done).toHaveBeenCalled()
+    expect(calls.map((x) => x.url)).toEqual(['/api/auth/session', '/api/auth/session'])
   })
 
   it('a caller that gives up is let go; a body that can be read once is not held; any other 503 is passed on', async () => {

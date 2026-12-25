@@ -19,6 +19,7 @@ type Listener = () => void
 interface SessionWait {
   waiting: boolean
   listeners: Set<Listener>
+  untilAnswered: (pause: number) => Promise<void>
 }
 
 // On the window, so that every bundle that holds a copy of this module shares one wait.
@@ -32,6 +33,17 @@ function state(): SessionWait | null {
 /** Is a request of this page waiting for the sign-in to be checked? */
 export function isSessionWaiting(): boolean {
   return state()?.waiting ?? false
+}
+
+/**
+ * For a page the server could not build because nobody could check the
+ * sign-in: resolves once there is an answer, whatever it says. Ask the server
+ * for the page again then. It pauses first, so a page that keeps failing does
+ * not ask without a break.
+ */
+export function waitForSession(): Promise<void> {
+  installSessionWait()
+  return state()?.untilAnswered(SESSION_UNCHECKED_RETRY_AFTER_SECONDS * 1000) ?? Promise.resolve()
 }
 
 /** Told on every change of {@link isSessionWaiting}. Returns the unsubscribe (fits `useSyncExternalStore`). */
@@ -76,10 +88,11 @@ function unlessAborted(wait: Promise<void>, signal: AbortSignal | null | undefin
  */
 export function installSessionWait(options: { /** The session route. Default `/api/auth/session`. */ sessionPath?: string } = {}): void {
   if (typeof window === 'undefined' || state()) return
-  const wait: SessionWait = { waiting: false, listeners: new Set() }
-  ;(window as unknown as Record<symbol, SessionWait>)[KEY] = wait
   const sessionPath = options.sessionPath ?? '/api/auth/session'
   const ask = window.fetch.bind(window)
+
+  const wait: SessionWait = { waiting: false, listeners: new Set(), untilAnswered: (pause) => untilAnswered(pause) }
+  ;(window as unknown as Record<symbol, SessionWait>)[KEY] = wait
 
   const set = (waiting: boolean) => {
     wait.waiting = waiting
@@ -87,16 +100,16 @@ export function installSessionWait(options: { /** The session route. Default `/a
   }
 
   let asking: Promise<void> | null = null
-  const untilAnswered = (first: Response): Promise<void> => {
+  const untilAnswered = (firstPause: number): Promise<void> => {
     asking ??= (async () => {
       set(true)
       try {
-        let last = first
+        let pause = firstPause
         for (;;) {
-          await new Promise((resolve) => setTimeout(resolve, pauseMs(last)))
+          await new Promise((resolve) => setTimeout(resolve, pause))
           const next = await ask(sessionPath, { cache: 'no-store' })
           if (!isSessionUnchecked(next)) return
-          last = next
+          pause = pauseMs(next)
         }
       } catch {
         // The browser itself is offline: the held request says so in its own words.
@@ -113,7 +126,7 @@ export function installSessionWait(options: { /** The session route. Default `/a
     if (!next) return ask(input, init)
     let response = await ask(next(), init)
     while (isSessionUnchecked(response)) {
-      await unlessAborted(untilAnswered(response), init?.signal ?? (input instanceof Request ? input.signal : null))
+      await unlessAborted(untilAnswered(pauseMs(response)), init?.signal ?? (input instanceof Request ? input.signal : null))
       response = await ask(next(), init)
     }
     return response
