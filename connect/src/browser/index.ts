@@ -11,6 +11,8 @@
  * Connect IdP directly.
  */
 
+export { installSessionWait, isSessionUnchecked, isSessionWaiting, onSessionWaitChange, waitForSession } from './session-wait.js'
+
 export interface SignInOptions {
   /** URL to redirect to after successful sign-in (relative to RP origin). */
   returnTo?: string

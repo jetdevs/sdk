@@ -299,6 +299,19 @@ export {
 } from './epoch-enforcement.js'
 
 export {
+  SESSION_UNCHECKED_ERROR,
+  SESSION_UNCHECKED_HEADER,
+  SESSION_UNCHECKED_RETRY_AFTER_SECONDS,
+  answerCheckedSession,
+  isUncheckedToken,
+  observeSessionCheck,
+  readCheckedSession,
+  restoreUncheckedToken,
+  sessionUncheckedResponse,
+  uncheckedToken,
+} from './unchecked-session.js'
+
+export {
   connectOwnerLoginResolution,
   resolutionForOwner,
   type LoginResolution,

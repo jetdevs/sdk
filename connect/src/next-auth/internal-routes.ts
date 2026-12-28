@@ -398,8 +398,8 @@ export function createConnectInternalRoutes(deps: ConnectInternalRouteDeps): Con
     //   2. the parent's own user row is bound to exactly (iss, sub).
     // Either failure is a fact about the request, not the account: answered
     // with no facts and never cached (the version caches are never touched).
-    const bare = (reason: FreshnessRefusal) =>
-      json(200, { fresh: false, reason, version: null, active: null, epoch: null, grant: null, revokedAfter: null, checkedAt: nowMs })
+    const bare = (reason: FreshnessRefusal, extra: { noAnswer?: true } = {}) =>
+      json(200, { fresh: false, reason, version: null, active: null, epoch: null, grant: null, revokedAfter: null, checkedAt: nowMs, ...extra })
     if (!isConfiguredIssuer(iss, issuer)) {
       logger.warn('[connect/session-freshness] lineage names a foreign issuer — refused', { parentUserId: parent.ref })
       return bare('foreign_issuer')
@@ -416,7 +416,7 @@ export function createConnectInternalRoutes(deps: ConnectInternalRouteDeps): Con
         : null
     } catch (err) {
       logger.error('[connect/session-freshness] parent row read failed — refusing', err)
-      return bare('unreadable')
+      return bare('unreadable', { noAnswer: true })
     }
     if (!boundPair || !isConfiguredIssuer(boundPair.issuer, issuer) || boundPair.sub.trim() !== sub) {
       logger.warn('[connect/session-freshness] lineage is not the parent row\'s binding — refused', { parentUserId: parent.ref })
