@@ -13,7 +13,7 @@
  *
  *   1. CLAIM the `jti`, once and only once.
  *   2. RECORD that everything this subject (or this IdP session) authenticated
- *      before now is finished.
+ *      before the event is finished.
  *   3. At every later use of a credential, ask whether (2) has happened since
  *      the credential was minted.
  *
@@ -107,12 +107,17 @@ export async function applyLogoutToken(
         if (row) localUserId = Number(row.id)
       }
 
+      // `revoked_at` is when it HAPPENED, not when this token arrived (SOUT-06):
+      // the use-time check refuses what authenticated before it, and whoever
+      // signed in again in between holds a sign-in of the new password. What was
+      // derived from an old session after the event is refused by its version.
+      // No time in the token, or one in the future: the arrival.
       const inserted = await tx.execute(
         `INSERT INTO connect_session_revocations
-           (connect_issuer, connect_sub, connect_sid, local_user_id, jti)
-         VALUES ($1, $2, $3, $4, $5)
+           (connect_issuer, connect_sub, connect_sid, local_user_id, jti, revoked_at)
+         VALUES ($1, $2, $3, $4, $5, LEAST(now(), to_timestamp($6::double precision)))
          RETURNING id`,
-        [token.issuer, token.sub, token.sid, localUserId, token.jti],
+        [token.issuer, token.sub, token.sid, localUserId, token.jti, token.occurredAt ?? null],
       )
       const revocationId = String((inserted[0] as { id: string | number } | undefined)?.id ?? '')
 

@@ -132,6 +132,13 @@ export interface VerifiedLogoutToken {
    * learns of the reset. Null when absent.
    */
   cv: number | null
+  /**
+   * `toe` (time of event, RFC 8417 §2.2), in seconds: when the password was
+   * reset, the account disabled or the session ended. `iat` is only when this
+   * token was sent, up to a minute later and on a retry hours later. Null or
+   * absent when the issuer does not say.
+   */
+  occurredAt?: number | null
 }
 
 export type LogoutTokenVerification =
@@ -503,6 +510,8 @@ export async function verifyLogoutToken(
   const exp = claims.exp
   if (typeof exp === 'number' && Number.isFinite(exp) && now > exp + skew) return refuse('expired')
 
+  const occurredAt = typeof claims.toe === 'number' && Number.isFinite(claims.toe) && claims.toe > 0 ? claims.toe : null
+
   return {
     ok: true,
     token: {
@@ -514,6 +523,7 @@ export async function verifyLogoutToken(
       replayGuardUntil: Math.floor(iat) + maxAge + skew,
       reason,
       cv,
+      occurredAt,
     },
   }
 }
