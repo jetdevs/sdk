@@ -31,7 +31,7 @@ import {
     orgUpdateUserRoleSchema,
 } from './schemas';
 import type { IOrgService } from './service';
-import { namesForeignOrg } from './org-scope';
+import { foreignOrgIds, namesForeignOrg } from './org-scope';
 import { loadRoleAssignability, roleAssignmentRefusal } from '../rbac/assignable-role';
 
 // =============================================================================
@@ -824,6 +824,11 @@ export function createOrgRouterConfig(deps: OrgRouterDeps) {
         // Verify access to the organization
         if (namesForeignOrg(input.orgId, actor)) {
           throw new OrgRouterError('FORBIDDEN', 'Access denied to this organization analytics');
+        }
+        // compareWithOrgs reads orgs (no row rules) joined to user_roles for
+        // every id named: each must pass the same org check as input.orgId.
+        if (foreignOrgIds(input.compareWithOrgs, actor).length > 0) {
+          throw new OrgRouterError('FORBIDDEN', 'Access denied to an organization in compareWithOrgs');
         }
 
         return repo.getAnalytics(db, input.orgId, input.startDate, input.endDate, input.compareWithOrgs);
