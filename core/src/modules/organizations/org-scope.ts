@@ -32,3 +32,19 @@ export function namesForeignOrg(
   const ownOrgId = actor?.effectiveOrgId ?? actor?.orgId ?? null;
   return inputOrgId !== ownOrgId;
 }
+
+/**
+ * The ids in `inputOrgIds` that the actor may not read: `namesForeignOrg` over
+ * a list. For an input that names several orgs (getAnalytics
+ * `compareWithOrgs`). Empty when the list is empty or the actor is a platform
+ * system user.
+ */
+export function foreignOrgIds(
+  inputOrgIds: readonly number[] | null | undefined,
+  actor: OrgScopeActor | null | undefined
+): number[] {
+  if (!inputOrgIds || inputOrgIds.length === 0) {
+    return [];
+  }
+  return inputOrgIds.filter((id) => namesForeignOrg(id, actor));
+}
