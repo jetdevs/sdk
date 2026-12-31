@@ -87,6 +87,33 @@ describe.skipIf(!db)('the ledger (real local Postgres)', () => {
     expect(await isSessionRevokedForToken(db.sql.execute, { localUserId: 1, issuedAtSeconds: nowS() + 5 }, Date.now(), { logger: silent })).toBe(false)
   })
 
+  describe('SOUT-06: a logout ends what signed in before it HAPPENED, not before it arrived', () => {
+    const revokedAt = async (jti: string) =>
+      Number((await db!.sql.execute('SELECT extract(epoch FROM revoked_at)::float8 AS at FROM connect_session_revocations WHERE jti = $1', [jti]))[0]?.at)
+    const dead = async (authTime: number) => {
+      __resetRevocationCacheForTests()
+      return isSessionRevokedForToken(db!.sql.execute, { issuer: idp.issuer, sub: '42', localUserId: 1, issuedAtSeconds: authTime }, Date.now(), { logger: silent })
+    }
+
+    it('a reset whose token arrives a minute later: the sign-in made in between stands, the older one is refused', async () => {
+      const t = await verified({ toe: nowS() - 60.25, cv: 2 })
+      expect(await applyLogoutToken(db!.sql, t, { logger: silent })).toMatchObject({ outcome: 'applied', localUserId: 1 })
+      expect(await dead(nowS() - 90)).toBe(true)
+      expect(await dead(nowS() - 30)).toBe(false)
+    })
+
+    it.each([
+      ['the time of the event, when the token carries it (toe)', 90, 90],
+      ['the arrival, when it does not', undefined, 0],
+      ['the arrival, when that time is no number', 'soon', 0],
+      ['the arrival, when it lies in the future', -3600, 0],
+    ])('records %s', async (_name, ago, expected) => {
+      const t = await verified(ago === undefined ? {} : { toe: typeof ago === 'number' ? nowS() - ago : ago })
+      await applyLogoutToken(db!.sql, t, { logger: silent })
+      expect(Math.abs((await revokedAt(t.jti)) - (nowS() - expected))).toBeLessThan(5)
+    })
+  })
+
   it('a sid-scoped logout ends ONE IdP session (D12): matched by sid, never by sub or local id', async () => {
     if (!db) return
     const authTime = nowS() - 60
