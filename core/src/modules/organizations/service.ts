@@ -24,6 +24,7 @@ import type {
     OrgUser
 } from './types';
 
+import { foreignOrgIds } from './org-scope';
 import type { IOrgRepository } from './repository';
 
 // =============================================================================
@@ -1021,6 +1022,10 @@ export function createOrgServiceClass(
       // Verify access to the organization
       if (orgId !== ctx.orgId && !ctx.actor.isSystemUser) {
         throw new OrgServiceError('FORBIDDEN', 'Access denied to this organization analytics');
+      }
+      // Every org in compareWithOrgs passes the same check as orgId.
+      if (foreignOrgIds(compareWithOrgs, { isSystemUser: ctx.actor.isSystemUser, orgId: ctx.orgId }).length > 0) {
+        throw new OrgServiceError('FORBIDDEN', 'Access denied to an organization in compareWithOrgs');
       }
 
       try {
